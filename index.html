@@ -1,0 +1,1451 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    
+    <!-- Prevence mezipaměti (Cache Control) -->
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="H5Travel">
+    <meta name="theme-color" content="#05070a">
+    <title>H5Travel v1.0.2</title>
+    
+    <link rel="manifest" href="manifest.json?v=1.0.2">
+    <link rel="apple-touch-icon" href="icon-192x192.png">
+
+    <!-- JSZip pro podporu *.zip / *.h5az balíčků -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js?v=1.0.2"></script>
+    
+    <style>
+        :root {
+            --bg-color: #05070a;
+            --accent: #38bdf8;
+            --text: #ffffff;
+            --text-muted: rgba(255, 255, 255, 0.5);
+            --menu-bg: rgba(10, 15, 25, 0.98);
+            --card-bg: rgba(255, 255, 255, 0.06);
+            --card-border: rgba(255, 255, 255, 0.1);
+            --square-size: 52px;
+            --ui-gap: 12px;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; outline: none; }
+        body, html { 
+            margin: 0; padding: 0;
+            width: 100%;
+            height: 100%;
+            height: 100dvh;
+            font-family: -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif; 
+            background: var(--bg-color);
+            color: var(--text);
+            overflow: hidden;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        /* Skleněný spouštěč (Trigger) */
+        #main-trigger {
+            position: fixed;
+            top: env(safe-area-inset-top, 0px);
+            left: env(safe-area-inset-left, 0px);
+            width: var(--square-size);
+            height: var(--square-size);
+            z-index: 10001;
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            background: rgba(255, 255, 255, 0.18);
+            backdrop-filter: blur(20px) saturate(180%);
+            -webkit-backdrop-filter: blur(20px) saturate(180%);
+            border-bottom-right-radius: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            border-top: none;
+            border-left: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+        }
+
+        #trigger-inner {
+            width: 14px;
+            height: 14px;
+            background: #fff;
+            mix-blend-mode: difference;
+            transition: all 0.3s ease;
+            border-radius: 2px;
+        }
+
+        #main-trigger.is-app {
+            clip-path: polygon(0 0, 100% 0, 0 100%);
+            border-radius: 0;
+            background: rgba(255, 255, 255, 0.15);
+            justify-content: flex-start;
+            align-items: flex-start;
+            padding: 11px;
+        }
+
+        #main-trigger.is-app #trigger-inner {
+            clip-path: polygon(0 0, 100% 0, 0 100%);
+            border-radius: 0;
+            width: 12px;
+            height: 12px;
+        }
+
+        /* Hlavní systémové menu */
+        #system-overlay {
+            position: fixed; inset: 0;
+            background: var(--menu-bg);
+            backdrop-filter: blur(40px);
+            -webkit-backdrop-filter: blur(40px);
+            z-index: 9000;
+            display: none;
+            padding-top: calc(64px + env(safe-area-inset-top, 0px));
+            padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
+            padding-left: max(16px, env(safe-area-inset-left, 0px));
+            padding-right: max(16px, env(safe-area-inset-right, 0px));
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+        #system-overlay.active { display: block; }
+
+        .container {
+            max-width: 520px;
+            margin: 0 auto;
+        }
+
+        /* 1. Hlavička: H5Travel vlevo, přepínač zobrazení vpravo */
+        .top-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+
+        .header-title {
+            font-size: 32px;
+            font-weight: 900;
+            margin: 0;
+            letter-spacing: -1.2px;
+            color: white;
+            line-height: 1.1;
+        }
+        .header-subtitle {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin: 4px 0 0 0;
+        }
+
+        .view-toggle-btn {
+            width: 46px;
+            height: 46px;
+            border-radius: 14px;
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: 0.2s;
+            flex-shrink: 0;
+        }
+        .view-toggle-btn:active {
+            background: rgba(255, 255, 255, 0.16);
+            transform: scale(0.94);
+        }
+
+        /* Sekce hlavičky */
+        .section-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 12px;
+            padding: 0 2px;
+        }
+        .section-label {
+            font-size: 11px;
+            opacity: 0.5;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            margin: 0;
+            font-weight: 600;
+        }
+        .edit-mode-btn {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: rgba(255, 255, 255, 0.85);
+            border-radius: 10px;
+            padding: 5px 12px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+        .edit-mode-btn.active {
+            background: var(--accent);
+            color: #05070a;
+            border-color: var(--accent);
+        }
+
+        /* 2. Knihovna aplikací - ŘÁDKOVÉ ZOBRAZENÍ */
+        #app-list.view-list {
+            display: flex;
+            flex-direction: column;
+            gap: var(--ui-gap);
+        }
+
+        .app-row {
+            display: flex;
+            align-items: center;
+            background: var(--card-bg);
+            border-radius: 18px;
+            border: 1px solid var(--card-border);
+            transition: 0.2s;
+            overflow: hidden;
+        }
+        .app-row:active { background: rgba(255, 255, 255, 0.1); }
+
+        .app-row-main {
+            flex: 1;
+            min-width: 0;
+            padding: 12px 14px;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            cursor: pointer;
+        }
+
+        .app-icon-box {
+            width: 48px;
+            height: 48px;
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 26px;
+            flex-shrink: 0;
+            overflow: hidden;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+        }
+        .app-icon-box img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .app-row-name {
+            font-size: 15px;
+            font-weight: 600;
+            color: #fff;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .row-actions {
+            display: flex;
+            align-items: center;
+            padding-right: 6px;
+        }
+
+        .icon-action-btn {
+            width: 42px;
+            height: 42px;
+            border-radius: 12px;
+            background: transparent;
+            border: none;
+            color: rgba(255, 255, 255, 0.55);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: 0.15s;
+        }
+        .icon-action-btn:active { background: rgba(255, 255, 255, 0.12); color: #fff; }
+        .icon-action-btn.delete { color: rgba(255, 94, 94, 0.65); }
+        .icon-action-btn.delete:active { color: #ff5e5e; background: rgba(255, 94, 94, 0.14); }
+
+        /* 2. Knihovna aplikací - IKONOVÉ ZOBRAZENÍ: přesně 3 velké ikony vedle sebe, mezera 12px */
+        #app-list.view-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: var(--ui-gap);
+            padding: 0;
+        }
+
+        .app-tile {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            padding: 0;
+            min-width: 0;
+        }
+        .app-tile .app-icon-box {
+            width: 100%;
+            height: auto;
+            aspect-ratio: 1 / 1;
+            border-radius: 22px;
+            font-size: clamp(40px, 13vw, 60px);
+            transition: transform 0.15s ease;
+        }
+        .app-tile:active .app-icon-box { transform: scale(0.95); }
+
+        .app-tile-name {
+            font-size: 13px;
+            font-weight: 600;
+            color: rgba(255, 255, 255, 0.92);
+            text-align: center;
+            width: 100%;
+            line-height: 1.2;
+            padding: 0 2px;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            word-break: break-word;
+        }
+
+        .tile-badge {
+            position: absolute;
+            top: 6px;
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            border: 2px solid #0a0f19;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 5;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+        }
+        .tile-badge.edit {
+            left: 6px;
+            background: var(--accent);
+            color: #05070a;
+        }
+        .tile-badge.del {
+            right: 6px;
+            background: #ff4d4f;
+            color: #fff;
+        }
+        #app-list.edit-mode .tile-badge { display: flex; }
+
+        .empty-state {
+            text-align: center;
+            padding: 28px 16px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px dashed rgba(255, 255, 255, 0.12);
+            border-radius: 18px;
+            font-size: 13px;
+            color: rgba(255, 255, 255, 0.45);
+        }
+
+        /* 3. Akční tlačítka (Instalace) – stejná 12px mezera */
+        .install-section {
+            margin-top: 26px;
+            display: flex;
+            flex-direction: column;
+            gap: var(--ui-gap);
+        }
+        .install-section .section-header {
+            margin-bottom: 0;
+        }
+
+        .action-btn {
+            width: 100%;
+            padding: 16px 18px;
+            margin: 0;
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 18px;
+            color: white;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            cursor: pointer;
+            font-size: 15px;
+            font-weight: 600;
+            transition: 0.2s;
+            text-align: left;
+            font-family: inherit;
+        }
+        .action-btn:active { background: rgba(255, 255, 255, 0.15); transform: scale(0.985); }
+        .action-btn.primary {
+            background: rgba(56, 189, 248, 0.12);
+            border-color: rgba(56, 189, 248, 0.3);
+            color: #bae6fd;
+        }
+        .action-btn.danger {
+            color: #ff6b6b;
+            border-color: rgba(255, 94, 94, 0.25);
+            background: rgba(255, 94, 94, 0.08);
+        }
+        .action-btn.success {
+            background: rgba(0, 255, 123, 0.1);
+            border-color: rgba(0, 255, 123, 0.25);
+            color: #00ff7b;
+        }
+        .action-btn .btn-sub {
+            display: block;
+            font-size: 11px;
+            font-weight: 400;
+            opacity: 0.65;
+            margin-top: 2px;
+        }
+
+        /* 4. Verze OS (Info karta) */
+        .info-card {
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 20px;
+            padding: 22px;
+            margin-top: 26px;
+            border: 1px solid rgba(255, 255, 255, 0.06);
+        }
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 14px;
+            margin-bottom: 10px;
+            color: rgba(255, 255, 255, 0.55);
+        }
+        .info-row strong { color: white; }
+
+        #storage-bar {
+            height: 5px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 3px;
+            margin-top: 12px;
+            overflow: hidden;
+        }
+        #storage-fill {
+            height: 100%;
+            background: var(--accent);
+            width: 0%;
+            transition: width 0.4s ease;
+        }
+
+        #pwa-install-btn { display: none; margin-top: 16px; }
+
+        /* Viewport běžící aplikace */
+        #app-viewport {
+            position: fixed; inset: 0;
+            z-index: 500;
+            background: var(--bg-color);
+            padding-top: env(safe-area-inset-top, 0px);
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+            padding-left: env(safe-area-inset-left, 0px);
+            padding-right: env(safe-area-inset-right, 0px);
+            display: none;
+        }
+        #app-viewport.active { display: block; }
+        #app-viewport iframe { width: 100%; height: 100%; border: none; display: block; background: #fff; }
+
+        /* Webový Katalog aplikací (Overlay) */
+        #catalog-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 10500;
+            background: #0b1120;
+            display: none;
+            flex-direction: column;
+            padding-top: env(safe-area-inset-top, 0px);
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+            padding-left: env(safe-area-inset-left, 0px);
+            padding-right: env(safe-area-inset-right, 0px);
+        }
+        #catalog-overlay.active { display: flex; }
+
+        .catalog-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 12px;
+            background: rgba(15, 23, 42, 0.96);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+        }
+        .catalog-bar input {
+            flex: 1;
+            min-width: 0;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            color: #fff;
+            border-radius: 10px;
+            padding: 9px 12px;
+            font-size: 13px;
+            font-family: inherit;
+        }
+        .catalog-bar button {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            color: #fff;
+            border-radius: 10px;
+            padding: 9px 12px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+        .catalog-bar button.go-btn {
+            background: var(--accent);
+            color: #05070a;
+            border-color: var(--accent);
+        }
+        #catalog-frame {
+            flex: 1;
+            width: 100%;
+            border: none;
+            background: #fff;
+        }
+
+        /* Modální okno pro úpravu aplikace a ikony */
+        #editor-modal {
+            position: fixed;
+            inset: 0;
+            z-index: 11000;
+            background: rgba(0, 0, 0, 0.72);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            padding-top: max(20px, env(safe-area-inset-top, 20px));
+            padding-bottom: max(20px, env(safe-area-inset-bottom, 20px));
+        }
+        #editor-modal.active { display: flex; }
+
+        .modal-card {
+            width: 100%;
+            max-width: 400px;
+            max-height: 90dvh;
+            overflow-y: auto;
+            background: #111827;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 24px;
+            padding: 22px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+        }
+        .modal-title {
+            margin: 0 0 18px 0;
+            font-size: 19px;
+            font-weight: 800;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .icon-preview-wrap {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-bottom: 18px;
+        }
+        .icon-preview-wrap .app-icon-box {
+            width: 96px;
+            height: 96px;
+            border-radius: 24px;
+            font-size: 48px;
+        }
+        .field-label {
+            display: block;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--text-muted);
+            margin: 12px 0 6px 2px;
+            font-weight: 600;
+        }
+        .text-input {
+            width: 100%;
+            padding: 12px 14px;
+            background: rgba(255, 255, 255, 0.07);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 12px;
+            color: #fff;
+            font-size: 15px;
+            font-family: inherit;
+        }
+        .emoji-grid {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            gap: 6px;
+            margin-top: 8px;
+        }
+        .emoji-btn {
+            aspect-ratio: 1;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            font-size: 18px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+        }
+        .emoji-btn:active { background: rgba(255, 255, 255, 0.2); }
+
+        .color-row {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-top: 6px;
+        }
+        .color-dot {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            cursor: pointer;
+        }
+        .color-dot.selected { border-color: #fff; transform: scale(1.12); }
+
+        .modal-btn-row {
+            display: flex;
+            gap: 10px;
+            margin-top: 18px;
+        }
+        .modal-btn {
+            flex: 1;
+            padding: 13px;
+            border-radius: 14px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.08);
+            color: #fff;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            font-family: inherit;
+        }
+        .modal-btn.save {
+            background: var(--accent);
+            color: #05070a;
+            border-color: var(--accent);
+        }
+        .modal-btn.small {
+            padding: 10px 12px;
+            font-size: 13px;
+        }
+
+        /* Toast notifikace */
+        #toast {
+            position: fixed;
+            left: 50%;
+            bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+            transform: translateX(-50%) translateY(20px);
+            background: rgba(15, 23, 42, 0.96);
+            color: #fff;
+            border: 1px solid rgba(56, 189, 248, 0.45);
+            padding: 12px 18px;
+            border-radius: 14px;
+            font-size: 13px;
+            font-weight: 600;
+            z-index: 12000;
+            opacity: 0;
+            pointer-events: none;
+            transition: all 0.25s ease;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+            max-width: 90vw;
+            text-align: center;
+        }
+        #toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        input[type="file"] { display: none; }
+        svg { display: block; flex-shrink: 0; }
+    </style>
+</head>
+<body>
+
+    <!-- Skleněný spouštěč v levém horním rohu -->
+    <div id="main-trigger" title="Menu H5Travel">
+        <div id="trigger-inner"></div>
+    </div>
+
+    <!-- Okno běžící aplikace -->
+    <div id="app-viewport"></div>
+
+    <!-- Hlavní prostředí H5Travel -->
+    <div id="system-overlay">
+        <div class="container">
+
+            <!-- 1. HLAVIČKA: H5Travel vlevo, přepínač řádkový / ikonový vpravo -->
+            <div class="top-header">
+                <div>
+                    <h1 class="header-title">H5Travel</h1>
+                    <p class="header-subtitle">Mobilní spouštěč pro iOS, iPad a mobil</p>
+                </div>
+                <button class="view-toggle-btn" id="view-toggle-btn" title="Přepnout řádkové / ikonové zobrazení" aria-label="Přepnout zobrazení"></button>
+            </div>
+
+            <!-- 2. KNIHOVNA APLIKACÍ -->
+            <div>
+                <div class="section-header">
+                    <p class="section-label">Knihovna aplikací</p>
+                    <button class="edit-mode-btn" id="edit-mode-btn" style="display:none;">Upravit</button>
+                </div>
+                <div id="app-list" class="view-grid"></div>
+            </div>
+
+            <!-- Tlačítko pro ukončení běžící aplikace (pod Knihovnou aplikací, zobrazí se pouze když běží aplikace) -->
+            <button id="close-app-btn" class="action-btn danger" style="display:none; margin-top: 16px;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                <span>Ukončit aktuální aplikaci</span>
+            </button>
+
+            <!-- 3. INSTALACE APLIKACÍ (Z DISKU / Z WEBOVÉHO KATALOGU) -->
+            <div class="install-section">
+                <div class="section-header">
+                    <p class="section-label">Instalace aplikací</p>
+                </div>
+
+                <button class="action-btn" id="install-disk-btn">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    <span>
+                        Instalovat aplikaci z disku
+                        <span class="btn-sub">Podporuje *.html, *.h5ap, *.zip, *.h5az</span>
+                    </span>
+                </button>
+
+                <button class="action-btn primary" id="open-catalog-btn">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                    <span>
+                        Katalog aplikací (Web)
+                        <span class="btn-sub">Otevřít stránku s aplikacemi a instalovat jedním klikem</span>
+                    </span>
+                </button>
+            </div>
+
+            <!-- 4. VERZE OS -->
+            <div class="info-card">
+                <div class="info-row">
+                    <strong>Verze OS</strong>
+                    <span>H5Travel 1.0.2</span>
+                </div>
+                <div class="info-row">
+                    <strong>Úložiště</strong>
+                    <span id="storage-txt">0.00 MB / 5 MB</span>
+                </div>
+                <div id="storage-bar"><div id="storage-fill"></div></div>
+                
+                <p style="margin-top:16px; font-size:12px; color:rgba(255,255,255,0.45); line-height:1.5;">
+                    Všechna data a ikony zůstávají lokálně v zařízení (offline režim). V ikonovém zobrazení podržte prst na ikoně nebo klepněte na „Upravit“ pro změnu ikony.
+                </p>
+
+                <button class="action-btn success" id="pwa-install-btn">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    <span>Nainstalovat H5Travel na plochu</span>
+                </button>
+
+                <button class="action-btn danger" id="reset-system-btn" style="margin-top: 14px; padding: 14px; font-size: 14px;">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    <span>Resetovat systém</span>
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Webový katalog aplikací (kompatibilní s INSTALL_H5AP z Retro OS) -->
+    <div id="catalog-overlay">
+        <div class="catalog-bar">
+            <button id="catalog-close-btn" title="Zavřít katalog">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                <span>Zpět</span>
+            </button>
+            <input type="url" id="catalog-url-input" placeholder="https://adresa-katalogu.cz/index.html" autocomplete="off" autocapitalize="off">
+            <button id="catalog-go-btn" class="go-btn">Otevřít</button>
+        </div>
+        <iframe id="catalog-frame" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"></iframe>
+    </div>
+
+    <!-- Modální editor ikony a názvu aplikace -->
+    <div id="editor-modal">
+        <div class="modal-card">
+            <h2 class="modal-title">
+                <span>Upravit aplikaci</span>
+                <button class="icon-action-btn" id="editor-close-x" aria-label="Zavřít">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </h2>
+
+            <div class="icon-preview-wrap">
+                <div class="app-icon-box" id="editor-icon-preview">📦</div>
+            </div>
+
+            <label class="field-label" for="editor-name-input">Název aplikace</label>
+            <input type="text" id="editor-name-input" class="text-input" placeholder="Název aplikace">
+
+            <label class="field-label">Vlastní obrázek ikony</label>
+            <div style="display:flex; gap:8px;">
+                <button type="button" class="modal-btn small" id="editor-upload-img-btn">📷 Dohrát ikonu z disku</button>
+                <button type="button" class="modal-btn small" id="editor-clear-img-btn" style="flex:0 0 auto; color:#ff6b6b;">Smazat obrázek</button>
+            </div>
+
+            <label class="field-label" for="editor-emoji-input">Nebo Emoji / znak ikony</label>
+            <input type="text" id="editor-emoji-input" class="text-input" maxlength="4" placeholder="Např. ✈️">
+            <div class="emoji-grid" id="editor-emoji-grid"></div>
+
+            <label class="field-label">Barva pozadí ikony</label>
+            <div class="color-row" id="editor-color-row"></div>
+
+            <div class="modal-btn-row">
+                <button type="button" class="modal-btn" id="editor-cancel-btn">Zrušit</button>
+                <button type="button" class="modal-btn save" id="editor-save-btn">Uložit</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast oznámení -->
+    <div id="toast"></div>
+
+    <!-- Skryté vstupy souborů -->
+    <input type="file" id="file-input" accept=".html,.htm,.zip,.h5ap,.h5az">
+    <input type="file" id="icon-file-input" accept="image/*">
+
+    <script>
+        const CURRENT_VERSION = '1.0.2';
+        const STORAGE_KEY = 'h5travel_v1_data';
+        const VERSION_KEY = 'h5travel_version_check';
+
+        const DEFAULT_EMOJIS = ['✈️','🗺️','🧭','🚆','🏨','💱','📷','🎒','🍽️','📖','📝','🧰','🎮','🌐','⭐','📦'];
+        const ICON_COLORS = [
+            'rgba(255,255,255,0.10)',
+            '#0284c7',
+            '#2563eb',
+            '#7c3aed',
+            '#059669',
+            '#d97706',
+            '#dc2626',
+            '#334155'
+        ];
+
+        const SVG_ICONS = {
+            grid: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>`,
+            list: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>`,
+            edit: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`,
+            trash: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`
+        };
+
+        let state = loadInitialState();
+        let isAppRunning = false;
+        let isMenuOpen = true;
+        let isEditMode = false;
+        let currentBlobUrls = [];
+        let deferredPrompt = null;
+        let editingAppId = null;
+        let draftIconImage = null;
+        let draftIconBg = ICON_COLORS[0];
+        let toastTimer = null;
+
+        const viewport = document.getElementById('app-viewport');
+        const trigger = document.getElementById('main-trigger');
+        const overlay = document.getElementById('system-overlay');
+        const fileInput = document.getElementById('file-input');
+        const iconFileInput = document.getElementById('icon-file-input');
+        const closeAppBtn = document.getElementById('close-app-btn');
+        const pwaInstallBtn = document.getElementById('pwa-install-btn');
+        const viewToggleBtn = document.getElementById('view-toggle-btn');
+        const editModeBtn = document.getElementById('edit-mode-btn');
+        const appListEl = document.getElementById('app-list');
+
+        const catalogOverlay = document.getElementById('catalog-overlay');
+        const catalogUrlInput = document.getElementById('catalog-url-input');
+        const catalogFrame = document.getElementById('catalog-frame');
+
+        const editorModal = document.getElementById('editor-modal');
+        const editorPreview = document.getElementById('editor-icon-preview');
+        const editorNameInput = document.getElementById('editor-name-input');
+        const editorEmojiInput = document.getElementById('editor-emoji-input');
+
+        function loadInitialState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    return {
+                        apps: Array.isArray(parsed.apps) ? parsed.apps : [],
+                        lastRunId: parsed.lastRunId || null,
+                        viewMode: parsed.viewMode === 'list' ? 'list' : 'grid',
+                        catalogUrl: parsed.catalogUrl || './katalog.html'
+                    };
+                }
+            } catch (e) {}
+            return { apps: [], lastRunId: null, viewMode: 'grid', catalogUrl: './katalog.html' };
+        }
+
+        function escapeHtml(str) {
+            return String(str).replace(/[&<>"']/g, s => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[s]));
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.remove('show'), 2800);
+        }
+
+        window.onload = () => {
+            checkVersionAndReload();
+            initEditorControls();
+            updateViewToggleIcon();
+            renderAppList();
+
+            // Automatické spuštění naposledy otevřené aplikace
+            if (state.lastRunId) {
+                const appToRun = state.apps.find(a => a.id === state.lastRunId);
+                if (appToRun) runApp(appToRun);
+                else updateUI();
+            } else {
+                updateUI();
+            }
+
+            trigger.onclick = toggleMenu;
+            closeAppBtn.onclick = closeApp;
+            document.getElementById('install-disk-btn').onclick = () => fileInput.click();
+            document.getElementById('open-catalog-btn').onclick = openCatalog;
+            document.getElementById('reset-system-btn').onclick = resetSystem;
+
+            viewToggleBtn.onclick = () => {
+                state.viewMode = state.viewMode === 'grid' ? 'list' : 'grid';
+                if (state.viewMode === 'list') isEditMode = false;
+                save();
+                updateViewToggleIcon();
+                renderAppList();
+            };
+
+            editModeBtn.onclick = () => {
+                isEditMode = !isEditMode;
+                editModeBtn.classList.toggle('active', isEditMode);
+                editModeBtn.textContent = isEditMode ? 'Hotovo' : 'Upravit';
+                appListEl.classList.toggle('edit-mode', isEditMode);
+            };
+
+            // Katalog ovládání
+            document.getElementById('catalog-close-btn').onclick = () => {
+                catalogOverlay.classList.remove('active');
+            };
+            document.getElementById('catalog-go-btn').onclick = loadCatalogFromInput;
+            catalogUrlInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') loadCatalogFromInput();
+            });
+
+            // PWA instalace
+            const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+            window.addEventListener('beforeinstallprompt', (e) => {
+                if (isStandalone) return;
+                e.preventDefault();
+                deferredPrompt = e;
+                pwaInstallBtn.style.display = 'flex';
+            });
+
+            pwaInstallBtn.onclick = async () => {
+                if (deferredPrompt) {
+                    deferredPrompt.prompt();
+                    const { outcome } = await deferredPrompt.userChoice;
+                    if (outcome === 'accepted') pwaInstallBtn.style.display = 'none';
+                    deferredPrompt = null;
+                }
+            };
+        };
+
+        function checkVersionAndReload() {
+            const lastVersion = localStorage.getItem(VERSION_KEY);
+            if (lastVersion !== CURRENT_VERSION) {
+                localStorage.setItem(VERSION_KEY, CURRENT_VERSION);
+                if (lastVersion !== null) {
+                    window.location.href = window.location.pathname + '?v=' + CURRENT_VERSION + '&t=' + Date.now();
+                }
+            }
+        }
+
+        function save() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+                updateStorageStats();
+                return true;
+            } catch (err) {
+                alert('Úložiště je plné (limit ~5 MB v prohlížeči). Odstraňte některé aplikace nebo zmenšete velikost souborů.');
+                return false;
+            }
+        }
+
+        function updateStorageStats() {
+            const sizeBytes = new Blob([JSON.stringify(state)]).size;
+            const sizeMB = (sizeBytes / 1024 / 1024).toFixed(2);
+            const percentage = Math.min((sizeMB / 5) * 100, 100);
+            document.getElementById('storage-txt').textContent = `${sizeMB} MB / 5 MB`;
+            document.getElementById('storage-fill').style.width = percentage + '%';
+        }
+
+        function updateViewToggleIcon() {
+            if (state.viewMode === 'grid') {
+                viewToggleBtn.innerHTML = SVG_ICONS.list;
+                viewToggleBtn.title = 'Přepnout na řádkové zobrazení';
+            } else {
+                viewToggleBtn.innerHTML = SVG_ICONS.grid;
+                viewToggleBtn.title = 'Přepnout na ikonové zobrazení';
+            }
+        }
+
+        function updateUI() {
+            if (!isAppRunning) {
+                isMenuOpen = true;
+                overlay.classList.add('active');
+                trigger.classList.remove('is-app');
+                closeAppBtn.style.display = 'none';
+            } else {
+                if (isMenuOpen) {
+                    overlay.classList.add('active');
+                    trigger.classList.remove('is-app');
+                    closeAppBtn.style.display = 'flex';
+                } else {
+                    overlay.classList.remove('active');
+                    trigger.classList.add('is-app');
+                }
+            }
+            updateStorageStats();
+        }
+
+        function toggleMenu() {
+            if (!isAppRunning) return;
+            isMenuOpen = !isMenuOpen;
+            updateUI();
+        }
+
+        // Instalace z disku
+        fileInput.onchange = (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const ext = file.name.split('.').pop().toLowerCase();
+            const isZipPackage = ['zip', 'h5az'].includes(ext);
+            const reader = new FileReader();
+
+            reader.onload = (ev) => {
+                const cleanName = file.name.replace(/\.(html|htm|zip|h5ap|h5az)$/i, '');
+                const app = {
+                    id: Date.now(),
+                    name: cleanName,
+                    content: ev.target.result,
+                    type: isZipPackage ? 'zip' : 'html',
+                    iconText: isZipPackage ? '📦' : '✈️',
+                    iconImage: null,
+                    iconBg: ICON_COLORS[0]
+                };
+                state.apps.push(app);
+                if (save()) {
+                    renderAppList();
+                    showToast(`Nainstalováno: ${cleanName}`);
+                } else {
+                    state.apps.pop();
+                }
+            };
+
+            if (isZipPackage) reader.readAsDataURL(file);
+            else reader.readAsText(file);
+            fileInput.value = '';
+        };
+
+        // Otevření webového katalogu
+        function openCatalog() {
+            catalogUrlInput.value = state.catalogUrl || './katalog.html';
+            catalogOverlay.classList.add('active');
+            loadCatalogFromInput();
+        }
+
+        function loadCatalogFromInput() {
+            let url = catalogUrlInput.value.trim();
+            if (!url) return;
+            if (!url.startsWith('http://') && !url.startsWith('https://') && !url.startsWith('./') && !url.startsWith('/')) {
+                url = 'https://' + url;
+                catalogUrlInput.value = url;
+            }
+            state.catalogUrl = url;
+            save();
+            catalogFrame.src = url;
+        }
+
+        // Příjem instalací z webového katalogu (protokol INSTALL_H5AP jako v Retro OS)
+        window.addEventListener('message', (e) => {
+            if (!e.data || e.data.type !== 'INSTALL_H5AP') return;
+            const payload = e.data.payload;
+            if (!payload || !payload.code) return;
+
+            const cleanName = String(payload.name || 'Nová aplikace').replace(/\.(h5ap|html|htm)$/i, '').trim();
+            const existing = state.apps.find(a => a.name.toLowerCase() === cleanName.toLowerCase());
+
+            if (existing) {
+                existing.content = payload.code;
+                existing.type = 'html';
+                if (!existing.iconImage && payload.iconText) existing.iconText = payload.iconText;
+                if (save()) {
+                    renderAppList();
+                    showToast(`Aktualizováno: ${cleanName}`);
+                }
+            } else {
+                const newApp = {
+                    id: Date.now(),
+                    name: cleanName,
+                    content: payload.code,
+                    type: 'html',
+                    iconText: payload.iconText || '📦',
+                    iconImage: payload.iconImage || null,
+                    iconBg: ICON_COLORS[0]
+                };
+                state.apps.push(newApp);
+                if (save()) {
+                    renderAppList();
+                    showToast(`Nainstalováno do H5Travel: ${cleanName}`);
+                } else {
+                    state.apps.pop();
+                }
+            }
+        });
+
+        // Spuštění aplikace
+        async function runApp(app) {
+            if (!app) return;
+            clearBlobs();
+            viewport.innerHTML = '';
+            viewport.classList.add('active');
+            isAppRunning = true;
+            isMenuOpen = false;
+            isEditMode = false;
+
+            state.lastRunId = app.id;
+            save();
+
+            const ifr = document.createElement('iframe');
+            viewport.appendChild(ifr);
+
+            if (app.type === 'html') {
+                ifr.srcdoc = app.content;
+            } else {
+                try {
+                    if (typeof JSZip === 'undefined') {
+                        throw new Error('Knihovna JSZip není načtena (vyžaduje první načtení online).');
+                    }
+                    const zipData = app.content.split(',')[1];
+                    const zip = await JSZip.loadAsync(zipData, { base64: true });
+                    const blobUrls = {};
+
+                    for (const [path, file] of Object.entries(zip.files)) {
+                        if (!file.dir) {
+                            const blob = await file.async('blob');
+                            const url = URL.createObjectURL(blob);
+                            blobUrls[path] = url;
+                            currentBlobUrls.push(url);
+                        }
+                    }
+
+                    const indexFile = zip.file('index.html') ||
+                                      Object.values(zip.files).find(f => f.name.endsWith('index.html'));
+
+                    if (indexFile) {
+                        let html = await indexFile.async('string');
+                        const basePath = indexFile.name.substring(0, indexFile.name.lastIndexOf('/') + 1);
+
+                        Object.keys(blobUrls).forEach(fullPath => {
+                            let relativePath = fullPath.startsWith(basePath) ? fullPath.replace(basePath, '') : fullPath;
+                            const escRel = relativePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                            const escFull = fullPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                            const pattern = new RegExp(`(?<=src=["']|href=["']|url\\(['"]?)(?:\\.\\/)?(?:${escRel}|${escFull})(?=["']|['"]?\\))`, 'g');
+                            html = html.replace(pattern, blobUrls[fullPath]);
+                        });
+                        ifr.srcdoc = html;
+                    } else {
+                        ifr.srcdoc = '<h2 style="font-family:sans-serif;padding:20px;">Chyba: index.html nebyl v balíčku nalezen.</h2>';
+                    }
+                } catch (err) {
+                    console.error(err);
+                    ifr.srcdoc = `<h2 style="font-family:sans-serif;padding:20px;">Chyba při otevírání balíčku: ${escapeHtml(err.message)}</h2>`;
+                }
+            }
+            updateUI();
+        }
+
+        function closeApp() {
+            clearBlobs();
+            viewport.innerHTML = '';
+            viewport.classList.remove('active');
+            isAppRunning = false;
+            isMenuOpen = true;
+            state.lastRunId = null;
+            save();
+            updateUI();
+        }
+
+        function clearBlobs() {
+            currentBlobUrls.forEach(url => URL.revokeObjectURL(url));
+            currentBlobUrls = [];
+        }
+
+        function buildIconMarkup(app) {
+            if (app.iconImage) {
+                return `<img src="${app.iconImage}" alt="">`;
+            }
+            return escapeHtml(app.iconText || '✈️');
+        }
+
+        function deleteApp(app) {
+            if (!confirm(`Smazat aplikaci "${app.name}"?`)) return;
+            state.apps = state.apps.filter(a => a.id !== app.id);
+            if (state.lastRunId === app.id) {
+                state.lastRunId = null;
+                if (isAppRunning) closeApp();
+            }
+            save();
+            renderAppList();
+        }
+
+        // Vykreslení knihovny aplikací (řádky nebo 3 velké ikony vedle sebe)
+        function renderAppList() {
+            appListEl.innerHTML = '';
+            appListEl.className = state.viewMode === 'grid' ? 'view-grid' : 'view-list';
+            if (isEditMode && state.viewMode === 'grid') appListEl.classList.add('edit-mode');
+
+            editModeBtn.style.display = (state.viewMode === 'grid' && state.apps.length > 0) ? 'inline-block' : 'none';
+            editModeBtn.classList.toggle('active', isEditMode);
+            editModeBtn.textContent = isEditMode ? 'Hotovo' : 'Upravit';
+
+            if (state.apps.length === 0) {
+                appListEl.className = '';
+                appListEl.innerHTML = '<div class="empty-state">Zatím nemáte žádné nainstalované aplikace.<br>Nahrajte je z disku nebo z Katalogu aplikací níže.</div>';
+                return;
+            }
+
+            state.apps.forEach(app => {
+                const bgStyle = app.iconImage ? 'background: transparent;' : `background: ${app.iconBg || ICON_COLORS[0]};`;
+
+                if (state.viewMode === 'list') {
+                    const row = document.createElement('div');
+                    row.className = 'app-row';
+
+                    row.innerHTML = `
+                        <div class="app-row-main">
+                            <div class="app-icon-box" style="${bgStyle}">${buildIconMarkup(app)}</div>
+                            <span class="app-row-name">${escapeHtml(app.name)}</span>
+                        </div>
+                        <div class="row-actions">
+                            <button class="icon-action-btn edit-btn" title="Změnit ikonu / název">${SVG_ICONS.edit}</button>
+                            <button class="icon-action-btn delete del-btn" title="Smazat">${SVG_ICONS.trash}</button>
+                        </div>
+                    `;
+
+                    row.querySelector('.app-row-main').onclick = () => runApp(app);
+                    row.querySelector('.edit-btn').onclick = (e) => { e.stopPropagation(); openAppEditor(app); };
+                    row.querySelector('.del-btn').onclick = (e) => { e.stopPropagation(); deleteApp(app); };
+                    appListEl.appendChild(row);
+                } else {
+                    const tile = document.createElement('div');
+                    tile.className = 'app-tile';
+
+                    tile.innerHTML = `
+                        <button class="tile-badge edit" title="Upravit ikonu">${SVG_ICONS.edit}</button>
+                        <button class="tile-badge del" title="Smazat">${SVG_ICONS.trash}</button>
+                        <div class="app-icon-box" style="${bgStyle}">${buildIconMarkup(app)}</div>
+                        <div class="app-tile-name">${escapeHtml(app.name)}</div>
+                    `;
+
+                    // Dlouhé podržení (iOS styl) otevře editor ikony
+                    let pressTimer = null;
+                    let longPressed = false;
+                    tile.addEventListener('pointerdown', (e) => {
+                        if (e.target.closest('.tile-badge')) return;
+                        longPressed = false;
+                        pressTimer = setTimeout(() => {
+                            longPressed = true;
+                            openAppEditor(app);
+                        }, 550);
+                    });
+                    const cancelPress = () => clearTimeout(pressTimer);
+                    tile.addEventListener('pointerup', cancelPress);
+                    tile.addEventListener('pointerleave', cancelPress);
+                    tile.addEventListener('pointercancel', cancelPress);
+
+                    tile.onclick = (e) => {
+                        if (e.target.closest('.tile-badge') || longPressed) return;
+                        if (isEditMode) openAppEditor(app);
+                        else runApp(app);
+                    };
+
+                    tile.querySelector('.tile-badge.edit').onclick = (e) => { e.stopPropagation(); openAppEditor(app); };
+                    tile.querySelector('.tile-badge.del').onclick = (e) => { e.stopPropagation(); deleteApp(app); };
+                    appListEl.appendChild(tile);
+                }
+            });
+        }
+
+        // Editor ikony a názvu aplikace
+        function initEditorControls() {
+            const emojiGrid = document.getElementById('editor-emoji-grid');
+            DEFAULT_EMOJIS.forEach(em => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'emoji-btn';
+                btn.textContent = em;
+                btn.onclick = () => {
+                    draftIconImage = null;
+                    editorEmojiInput.value = em;
+                    updateEditorPreview();
+                };
+                emojiGrid.appendChild(btn);
+            });
+
+            const colorRow = document.getElementById('editor-color-row');
+            ICON_COLORS.forEach(col => {
+                const dot = document.createElement('button');
+                dot.type = 'button';
+                dot.className = 'color-dot';
+                dot.style.background = col;
+                dot.dataset.color = col;
+                dot.onclick = () => {
+                    draftIconBg = col;
+                    updateEditorPreview();
+                };
+                colorRow.appendChild(dot);
+            });
+
+            editorEmojiInput.oninput = () => {
+                if (editorEmojiInput.value.trim()) draftIconImage = null;
+                updateEditorPreview();
+            };
+
+            document.getElementById('editor-upload-img-btn').onclick = () => iconFileInput.click();
+            document.getElementById('editor-clear-img-btn').onclick = () => {
+                draftIconImage = null;
+                updateEditorPreview();
+            };
+
+            iconFileInput.onchange = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                resizeImageToIcon(file, (dataUrl) => {
+                    draftIconImage = dataUrl;
+                    updateEditorPreview();
+                });
+                iconFileInput.value = '';
+            };
+
+            document.getElementById('editor-cancel-btn').onclick = closeAppEditor;
+            document.getElementById('editor-close-x').onclick = closeAppEditor;
+            editorModal.onclick = (e) => { if (e.target === editorModal) closeAppEditor(); };
+
+            document.getElementById('editor-save-btn').onclick = () => {
+                const app = state.apps.find(a => a.id === editingAppId);
+                if (!app) return;
+                app.name = editorNameInput.value.trim() || app.name;
+                app.iconText = editorEmojiInput.value.trim() || '✈️';
+                app.iconImage = draftIconImage;
+                app.iconBg = draftIconBg;
+                if (save()) {
+                    renderAppList();
+                    closeAppEditor();
+                    showToast('Změny uloženy');
+                }
+            };
+        }
+
+        function openAppEditor(app) {
+            editingAppId = app.id;
+            editorNameInput.value = app.name;
+            editorEmojiInput.value = app.iconText || '✈️';
+            draftIconImage = app.iconImage || null;
+            draftIconBg = app.iconBg || ICON_COLORS[0];
+            updateEditorPreview();
+            editorModal.classList.add('active');
+        }
+
+        function closeAppEditor() {
+            editorModal.classList.remove('active');
+            editingAppId = null;
+        }
+
+        function updateEditorPreview() {
+            document.querySelectorAll('#editor-color-row .color-dot').forEach(dot => {
+                dot.classList.toggle('selected', dot.dataset.color === draftIconBg);
+            });
+            if (draftIconImage) {
+                editorPreview.style.background = 'transparent';
+                editorPreview.innerHTML = `<img src="${draftIconImage}" alt="">`;
+            } else {
+                editorPreview.style.background = draftIconBg;
+                editorPreview.textContent = editorEmojiInput.value.trim() || '✈️';
+            }
+        }
+
+        // Automatický ořez na čtverec a zmenšení nahrané ikony na 256×256 px (ostré i na velkých dlaždicích)
+        function resizeImageToIcon(file, callback) {
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    const size = 256;
+                    const canvas = document.createElement('canvas');
+                    canvas.width = size;
+                    canvas.height = size;
+                    const ctx = canvas.getContext('2d');
+                    const minSide = Math.min(img.width, img.height);
+                    const sx = (img.width - minSide) / 2;
+                    const sy = (img.height - minSide) / 2;
+                    ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+                    try {
+                        const webp = canvas.toDataURL('image/webp', 0.85);
+                        callback(webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png'));
+                    } catch (e) {
+                        callback(canvas.toDataURL('image/png'));
+                    }
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        async function resetSystem() {
+            if (confirm('SMAZAT VŠE? Akce odstraní všechny nahrané aplikace, ikony i nastavení a vyčistí cache.')) {
+                localStorage.clear();
+                if ('caches' in window) {
+                    const names = await caches.keys();
+                    await Promise.all(names.map(name => caches.delete(name)));
+                }
+                if ('serviceWorker' in navigator) {
+                    const registrations = await navigator.serviceWorker.getRegistrations();
+                    await Promise.all(registrations.map(reg => reg.unregister()));
+                }
+                window.location.href = window.location.pathname + '?reset=' + Date.now();
+            }
+        }
+
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./service-worker.js?v=' + CURRENT_VERSION)
+                    .then(reg => {
+                        console.log('H5Travel PWA: Active');
+                        reg.update();
+                    })
+                    .catch(err => console.log('H5Travel PWA: Fail', err));
+            });
+        }
+    </script>
+</body>
+</html>
